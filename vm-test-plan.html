@@ -1,0 +1,954 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WinBtrfs fork — plan de pruebas en VM + bench vs upstream</title>
+<style>
+:root{
+  --bg:#0f1115; --panel:#171a21; --panel2:#1e222b; --line:#2a3040; --txt:#e6e9ef; --dim:#98a2b3;
+  --acc:#4c8dff; --ok:#22c55e; --warn:#f59e0b; --bad:#ef4444; --mono:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+a{color:var(--acc)}
+header{position:sticky;top:0;z-index:20;background:rgba(15,17,21,.95);backdrop-filter:blur(6px);border-bottom:1px solid var(--line);padding:14px 20px}
+h1{margin:0 0 4px;font-size:19px;letter-spacing:.2px}
+.sub{color:var(--dim);font-size:13px}
+.bar{height:8px;background:#232838;border-radius:99px;overflow:hidden;margin:10px 0 6px}
+.bar>i{display:block;height:100%;width:0;background:linear-gradient(90deg,#4c8dff,#22c55e);transition:width .2s}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+button{background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:7px 11px;font-size:13px;cursor:pointer}
+button:hover{border-color:#3b4459;background:#242a36}
+button.primary{background:#1d3a6b;border-color:#2c5aa8}
+button.danger{background:#3a1d1d;border-color:#6b2c2c}
+main{max-width:1080px;margin:0 auto;padding:20px}
+nav{max-width:1080px;margin:0 auto;padding:0 20px 4px;display:flex;flex-wrap:wrap;gap:6px}
+nav a{font-size:12.5px;color:var(--dim);text-decoration:none;border:1px solid var(--line);padding:4px 8px;border-radius:99px}
+nav a:hover{color:var(--txt);border-color:#3b4459}
+section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px;margin:0 0 18px}
+section>h2{margin:0 0 4px;font-size:16.5px}
+section>.hint{color:var(--dim);font-size:13px;margin:0 0 14px}
+.secprog{float:right;font-size:12px;color:var(--dim);background:var(--panel2);border:1px solid var(--line);border-radius:99px;padding:2px 9px}
+.step{display:grid;grid-template-columns:26px 1fr;gap:10px;padding:10px 0;border-top:1px solid #222633}
+.step:first-of-type{border-top:0}
+.step>input[type=checkbox]{width:18px;height:18px;margin:3px 0 0;accent-color:var(--acc);cursor:pointer}
+.step .t{font-weight:600}
+.step .d{color:var(--dim);font-size:13.5px;margin-top:2px}
+.step.done .t{color:var(--ok)}
+pre{background:#0c0e13;border:1px solid var(--line);border-radius:9px;padding:10px 12px;overflow:auto;font-family:var(--mono);font-size:12.5px;margin:8px 0;position:relative}
+pre code{white-space:pre}
+.codewrap{position:relative}
+button.copy{position:absolute;top:6px;right:6px;font-size:11px;padding:3px 7px;opacity:.75}
+button.copy:hover{opacity:1}
+textarea{width:100%;min-height:58px;background:#0c0e13;border:1px solid var(--line);border-radius:8px;color:var(--txt);font-family:var(--mono);font-size:12.5px;padding:8px;margin-top:8px;resize:vertical}
+input[type=text],input[type=number],select{background:#0c0e13;border:1px solid var(--line);border-radius:7px;color:var(--txt);font-size:13px;padding:5px 7px;font-family:var(--mono)}
+input[type=number]{width:110px;text-align:right}
+table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13.5px}
+th,td{text-align:left;padding:8px 8px;border-bottom:1px solid #222633;vertical-align:top}
+th{color:var(--dim);font-weight:600;font-size:12.5px;text-transform:uppercase;letter-spacing:.4px}
+td.num{text-align:right;font-family:var(--mono)}
+.delta{font-family:var(--mono);font-weight:600}
+.delta.good{color:var(--ok)} .delta.bad{color:var(--bad)} .delta.eq{color:var(--dim)}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;margin-top:6px}
+.card{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px}
+.card.sel{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset}
+.card h3{margin:0 0 6px;font-size:14.5px;display:flex;gap:8px;align-items:center}
+.card p{margin:6px 0;color:var(--dim);font-size:13px}
+.badge{font-size:11px;padding:1px 7px;border-radius:99px;background:#1d3a6b;color:#cfe0ff;border:1px solid #2c5aa8}
+.badge.win{background:#153a22;color:#c7f5d6;border-color:#2b6b3c}
+.note{background:#1b1a12;border:1px solid #4a3f18;border-radius:9px;padding:10px 12px;font-size:13px;color:#f2e4bd;margin:10px 0}
+.note b{color:#ffe9a8}
+.warn{background:#1e1414;border:1px solid #5a2727;border-radius:9px;padding:10px 12px;font-size:13px;color:#ffd4d4;margin:10px 0}
+kbd{font-family:var(--mono);background:#0c0e13;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 4px;font-size:12px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:760px){.grid2{grid-template-columns:1fr}}
+ul.tight{margin:6px 0;padding-left:20px}
+ul.tight li{margin:3px 0}
+footer{max-width:1080px;margin:0 auto;padding:10px 20px 50px;color:var(--dim);font-size:12.5px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>WinBtrfs fork (v2.0 / upstream 1.10) — plan de pruebas en VM</h1>
+  <div class="sub">Todo lo que marques y escribas se guarda en este navegador (<code>localStorage</code>). Cerrá y volvé cuando quieras.</div>
+  <div class="bar"><i id="progressbar"></i></div>
+  <div class="sub"><span id="progressTxt">0 / 0 pasos</span></div>
+  <div class="toolbar">
+    <button class="primary" id="btnReport">Copiar informe (markdown)</button>
+    <button id="btnExport">Exportar JSON</button>
+    <button id="btnImport">Importar JSON</button>
+    <button class="danger" id="btnReset">Borrar todo</button>
+    <input id="fileIn" type="file" accept="application/json" class="sr">
+  </div>
+</header>
+
+<nav>
+  <a href="#s0">0 · App de VM</a>
+  <a href="#s1">1 · Descargas</a>
+  <a href="#s2">2 · Crear VM</a>
+  <a href="#s3">3 · Windows guest</a>
+  <a href="#s4">4 · Firma + testsigning</a>
+  <a href="#s5">5 · Pasar binarios</a>
+  <a href="#s6">6 · Instalar driver</a>
+  <a href="#s7">7 · Volumen btrfs</a>
+  <a href="#s8">8 · Suite funcional</a>
+  <a href="#s9">9 · Casos de riesgo</a>
+  <a href="#s10">10 · Bench vs original</a>
+  <a href="#s11">11 · Cierre + evidencia</a>
+</nav>
+
+<main>
+
+<!-- ============ 0 ============ -->
+<section id="s0" data-sec>
+  <h2>0 · Elegí la app de VM <span class="secprog">0/3</span></h2>
+  <p class="hint">Tres opciones. Hyper-V es lo más simple si tu Windows es Pro/Enterprise/Education. VirtualBox es lo más simple si tenés Windows Home. Para <b>benchmarks</b> conviene no tener dos hipervisores activos a la vez.</p>
+
+  <div class="cards">
+    <label class="card" data-card="hyperv">
+      <h3><input type="radio" name="vmapp" value="hyperv" data-k="app"> Hyper-V <span class="badge win">recomendado si Pro</span></h3>
+      <p>Ya viene en Windows 10/11 Pro, Enterprise y Education. No hay que bajar nada.</p>
+      <p>Activar (PowerShell elevado):</p>
+      <pre><code>Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V-All -All -NoRestart</code></pre>
+      <p>Reiniciar Windows. Se maneja desde <code>virtmgmt.msc</code> (Hyper-V Manager).</p>
+    </label>
+
+    <label class="card" data-card="vbox">
+      <h3><input type="radio" name="vmapp" value="vbox" data-k="app"> VirtualBox 7.x <span class="badge">recomendado si Home</span></h3>
+      <p>Gratis, funciona en Windows Home. Bajá "Windows hosts":</p>
+      <p><a href="https://www.virtualbox.org/wiki/Downloads" target="_blank" rel="noopener">virtualbox.org/wiki/Downloads</a></p>
+      <p>No hace falta el Extension Pack. Si tenés WSL2/Hyper-V activo, VirtualBox 7 corre pero más lento: para el bench medí igual con el mismo setup en las dos variantes.</p>
+    </label>
+
+    <label class="card" data-card="vmware">
+      <h3><input type="radio" name="vmapp" value="vmware" data-k="app"> VMware Workstation Pro</h3>
+      <p>Gratis para uso personal, pero requiere cuenta en Broadcom para bajar el instalador:</p>
+      <p><a href="https://support.broadcom.com/group/ecx/downloads" target="_blank" rel="noopener">support.broadcom.com → VMware Workstation Pro</a></p>
+      <p>Válido igual, pero más trámite de descarga. Elegilo si ya lo tenés.</p>
+    </label>
+  </div>
+
+  <div class="step"><input type="checkbox" id="c0a" data-k="c0a"><div><div class="t">Elegí la app y confirmé que el host la soporta</div><div class="d">Windows Home no tiene Hyper-V. Chequealo con <code>Get-ComputerInfo -Property WindowsProductName</code>.</div></div></div>
+  <div class="step"><input type="checkbox" id="c0b" data-k="c0b"><div><div class="t">Verifiqué virtualización en BIOS/UEFI (VT-x/AMD-V/SVM) y que esté habilitada</div><div class="d">Task Manager → Performance → CPU → "Virtualization: Enabled".</div></div></div>
+  <div class="step"><input type="checkbox" id="c0c" data-k="c0c"><div><div class="t">Anoté recursos del host: RAM libre ≥ 8 GB y ≥ 60 GB de disco libre</div><div class="d">La VM va con 4 GB y dos discos virtuales (60 GB sistema + 40 GB datos btrfs).</div></div></div>
+  <textarea data-note="n0" placeholder="Notas: qué app elegí, versión, problemas del host…"></textarea>
+</section>
+
+<!-- ============ 1 ============ -->
+<section id="s1" data-sec>
+  <h2>1 · Qué descargar <span class="secprog">0/5</span></h2>
+  <p class="hint">En el <b>host</b>. Salvo el ISO, todo lo demás puede que ya lo tengas del build.</p>
+
+  <table>
+    <thead><tr><th>Listo</th><th>Qué</th><th>Dónde</th><th>Para qué</th></tr></thead>
+    <tbody>
+      <tr><td><input type="checkbox" data-k="d1"></td>
+        <td>ISO Windows 10 22H2 (64-bit)</td>
+        <td><a href="https://www.microsoft.com/en-us/software-download/windows10" target="_blank" rel="noopener">microsoft.com/software-download/windows10</a></td>
+        <td>Guest sin requisitos de TPM: el camino más corto para testear el driver.</td></tr>
+      <tr><td><input type="checkbox" data-k="d2"></td>
+        <td>ISO Windows 11 23H2/24H2 (opcional)</td>
+        <td><a href="https://www.microsoft.com/software-download/windows11" target="_blank" rel="noopener">microsoft.com/software-download/windows11</a></td>
+        <td>Segunda pasada: Win11 + driver whitelist. Hyper-V Gen2 necesita TPM virtual (se activa en las opciones de la VM).</td></tr>
+      <tr><td><input type="checkbox" data-k="d3"></td>
+        <td>DiskSpd (x64)</td>
+        <td><a href="https://github.com/microsoft/diskspd/releases/latest" target="_blank" rel="noopener">github.com/microsoft/diskspd/releases</a></td>
+        <td>Bench I/O reproducible (lo usa el propio Microsoft).</td></tr>
+      <tr><td><input type="checkbox" data-k="d4"></td>
+        <td>7-Zip (opcional)</td>
+        <td><a href="https://www.7-zip.org/" target="_blank" rel="noopener">7-zip.org</a></td>
+        <td>Para armar un ISO con los binarios (si no usás carpeta compartida).</td></tr>
+      <tr><td><input type="checkbox" data-k="d5"></td>
+        <td>Artefactos del build (ya los tenés)</td>
+        <td><code>build\amd64\</code></td>
+        <td><code>btrfs.sys</code>, <code>mkbtrfs.exe</code>, <code>ubtrfs.dll</code>, <code>shellbtrfs.dll</code>, <code>build\test\test.exe</code>, <code>src\btrfs.inf</code>, <code>src\btrfs-vol.inf</code>.</td></tr>
+    </tbody>
+  </table>
+
+  <p class="hint" style="margin-top:14px">Si hace falta reconstruir el fork (host, cmd):</p>
+  <div class="codewrap"><button class="copy">copiar</button><pre><code>call "C:\Program Files\Microsoft Visual Studio\18\Insiders\VC\Auxiliary\Build\vcvarsall.bat" amd64
+cd /d C:\Users\gaucho\btrfs-for-win
+cmake -S . -B build\amd64 -G "NMake Makefiles" -DCMAKE_BUILD_TYPE=Release -DWITH_TEST=OFF
+cmake --build build\amd64 --config Release
+
+REM y para tener tambien test.exe:
+cmake -S . -B build\test -G "NMake Makefiles" -DCMAKE_BUILD_TYPE=Release -DWITH_TEST=ON
+cmake --build build\test --config Release</code></pre></div>
+
+  <div class="step"><input type="checkbox" data-k="c1a"><div><div class="t">Tengo todos los archivos en una carpeta del host, por ejemplo <code>C:\vm\share\</code></div><div class="d">Copiá ahí: <code>btrfs.sys</code>, <code>btrfs.inf</code>, <code>btrfs-vol.inf</code>, <code>mkbtrfs.exe</code>, <code>ubtrfs.dll</code>, <code>shellbtrfs.dll</code>, <code>test.exe</code>, <code>diskspd.exe</code>, y el <code>test.cer</code> que generás en el paso 4.</div></div></div>
+  </section>
+
+<!-- ============ 2 ============ -->
+<section id="s2" data-sec>
+  <h2>2 · Crear la VM <span class="secprog">0/6</span></h2>
+  <p class="hint">Usá <b>dos discos</b>: uno para Windows y otro para el btrfs. Así podés mover ese disco a un Linux para <code>btrfs check</code>, y no arriesgás el sistema del guest.</p>
+
+  <div class="note"><b>Importante:</b> en las dos opciones apagá <b>Secure Boot</b> en la VM. Con Secure Boot activo el driver sin firmar de verdad no carga, ni con test signing.</div>
+
+  <div class="grid2">
+    <div>
+      <h3 style="margin-bottom:4px">Hyper-V (GUI)</h3>
+      <ol style="margin:6px 0;padding-left:20px;color:var(--dim);font-size:13.5px">
+        <li>Hyper-V Manager → <i>New → Virtual Machine</i></li>
+        <li>Generation: <b>Generation 2</b></li>
+        <li>Memory: <b>4096 MB</b> (desmarcá Dynamic Memory para el bench)</li>
+        <li>Networking: <b>Default Switch</b></li>
+        <li>Disk: <b>60 GB</b> (dynamic)</li>
+        <li>Installation options: <i>Install from a bootable image file</i> → tu ISO de Win10</li>
+        <li>Después: Settings → Security → <b>desmarcá Secure Boot</b>; Settings → SCSI controller → agregá un <b>Hard Drive 40 GB</b> para datos</li>
+        <li>Settings → Management → <b>Enhanced session mode</b> (lo usás para copiar archivos)</li>
+      </ol>
+      <p class="hint" style="margin:6px 0">O todo por PowerShell:</p>
+      <div class="codewrap"><button class="copy">copiar</button><pre><code>New-VHD -Path C:\vm\btrfs-data.vhdx -SizeBytes 40GB -Dynamic
+New-VM -Name btrfs-test -MemoryStartupBytes 4GB -Generation 2 `
+  -NewVHDPath C:\vm\btrfs-test.vhdx -NewVHDSizeBytes 60GB -SwitchName "Default Switch"
+Set-VMProcessor -VMName btrfs-test -Count 2
+Set-VMMemory -VMName btrfs-test -DynamicMemoryEnabled $false
+Add-VMHardDiskDrive -VMName btrfs-test -Path C:\vm\btrfs-data.vhdx
+Add-VMDvdDrive -VMName btrfs-test -Path C:\vm\Win10_22H2.iso
+Set-VMFirmware -VMName btrfs-test -EnableSecureBoot Off `
+  -FirstBootDevice (Get-VMDvdDrive -VMName btrfs-test)
+Set-VMHost -EnableEnhancedSessionMode $true
+Start-VM btrfs-test</code></pre></div>
+    </div>
+
+    <div>
+      <h3 style="margin-bottom:4px">VirtualBox (GUI)</h3>
+      <ol style="margin:6px 0;padding-left:20px;color:var(--dim);font-size:13.5px">
+        <li><i>Nueva</i> → Nombre <code>btrfs-test</code>, Tipo Windows, Versión <b>Windows 10 (64-bit)</b></li>
+        <li>RAM <b>4096 MB</b>, CPUs <b>2</b></li>
+        <li>Disco: crear VDI <b>60 GB</b>, asignación dinámica</li>
+        <li>Configuración → Sistema → <b>EFI activado</b>, <b>Secure Boot desactivado</b></li>
+        <li>Configuración → Almacenamiento → agregar disco <b>40 GB</b> (segundo VDI) en el mismo controlador SATA</li>
+        <li>Almacenamiento → unidad óptica: el ISO de Win10</li>
+        <li>Configuración → General → Avanzado → <b>Portapapeles y Drag&amp;Drop: Bidireccional</b> (necesita Guest Additions para archivos)</li>
+        <li>Arrancar e instalar</li>
+      </ol>
+      <div class="warn">El drag &amp; drop / carpetas compartidas de VirtualBox necesita <b>Guest Additions</b> dentro del guest. Si no querés instalarlas, usá el camino del ISO del paso 5.</div>
+    </div>
+  </div>
+
+  <div class="step"><input type="checkbox" data-k="c2a"><div><div class="t">VM creada con 2 vCPU / 4 GB / 60 GB y <b>Secure Boot off</b></div></div></div>
+  <div class="step"><input type="checkbox" data-k="c2b"><div><div class="t">Segundo disco de 40 GB agregado (el que va a llevar btrfs)</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c2c"><div><div class="t">ISO de Windows en la unidad óptica y arranque desde DVD</div></div></div>
+  <textarea data-note="n2" placeholder="Notas: nombres de discos, rutas de los VHDX/VDI, etc."></textarea>
+</section>
+
+<!-- ============ 3 ============ -->
+<section id="s3" data-sec>
+  <h2>3 · Instalar Windows en el guest <span class="secprog">0/4</span></h2>
+  <div class="step"><input type="checkbox" data-k="c3a"><div><div class="t">Windows instalado y con las actualizaciones acumulativas aplicadas</div><div class="d">Win10 22H2 o Win11. Reiniciá un par de veces hasta que Windows Update quede quieto.</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c3b"><div><div class="t">Cuenta local con permisos de administrador</div><div class="d">Win11 24H2 pide internet/cuenta Microsoft: alcanza con elegir "Configuración para uso doméstico"/"Dominio" o instalar sin red.</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c3c"><div><div class="t">Checkpoint/snapshot "Windows limpio" creado</div><div class="d">Hyper-V: <i>Checkpoint</i>. VirtualBox: <i>Instantáneas → Crear</i>. Es el punto de retorno para todo lo que sigue.</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c3d"><div><div class="t">Desactivé suspensión/ahorro de energía del guest</div><div class="d"><code>powercfg /change standby-timeout-ac 0</code> y <code>powercfg /change hibernate-timeout-ac 0</code> (para que no se corte un bench largo).</div></div></div>
+  <textarea data-note="n3" placeholder="Notas: build de Windows (winver), RAM real del guest, si quedó algo raro…"></textarea>
+</section>
+
+<!-- ============ 4 ============ -->
+<section id="s4" data-sec>
+  <h2>4 · Firmar el .sys y habilitar test signing <span class="secprog">0/6</span></h2>
+  <p class="hint">El .sys del fork sale <b>sin firmar</b>. Con test signing activo Windows acepta drivers firmados con un certificado de prueba (propio), pero un binario completamente sin firmar igual lo rechaza. Así que: certificado autofirmado → firmar → confiar el cert en el guest → test signing → reboot.</p>
+
+  <h3 style="margin-bottom:4px">4.1 · En el host: crear el certificado y firmar</h3>
+  <div class="codewrap"><button class="copy">copiar</button><pre><code>REM PowerShell elevado en el HOST
+New-Item -ItemType Directory -Force C:\vm\share | Out-Null
+$pw = ConvertTo-SecureString -String "btrfs" -Force -AsPlainText
+$cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=WinBtrfs Test" `
+          -CertStoreLocation Cert:\LocalMachine\My -KeyExportPolicy Exportable
+Export-PfxCertificate -Cert $cert -FilePath C:\vm\share\test.pfx -Password $pw | Out-Null
+Export-Certificate  -Cert $cert -FilePath C:\vm\share\test.cer | Out-Null
+
+REM signtool viene con el WDK / Windows SDK que ya usás para compilar
+$st = "C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\signtool.exe"
+& $st sign /v /fd SHA256 /f C:\vm\share\test.pfx /p btrfs C:\vm\share\btrfs.sys</code></pre></div>
+  <p class="hint">Verificación: <code>signtool verify /pa /v C:\vm\share\btrfs.sys</code> no debería dar error. Si cambiaste el .sys (por ejemplo con el build de upstream), <b>volvé a firmarlo</b>.</p>
+
+  <h3 style="margin-bottom:4px">4.2 · En el guest: confiar el certificado</h3>
+  <div class="codewrap"><button class="copy">copiar</button><pre><code>REM PowerShell elevado en el GUEST (los archivos ya tienen que estar en C:\btrfs)
+Import-Certificate -FilePath C:\btrfs\test.cer -CertStoreLocation Cert:\LocalMachine\Root
+Import-Certificate -FilePath C:\btrfs\test.cer -CertStoreLocation Cert:\LocalMachine\TrustedPublisher</code></pre></div>
+
+  <h3 style="margin-bottom:4px">4.3 · Test signing y reboot</h3>
+  <div class="codewrap"><button class="copy">copiar</button><pre><code>REM cmd elevado en el GUEST
+bcdedit /set testsigning on
+shutdown /r /t 0</code></pre></div>
+  <p class="hint">Después del reboot, abajo a la derecha del escritorio tiene que decir "Modo de prueba" / "Test Mode" (marca de agua). Si no aparece, Secure Boot sigue activo o el comando no tomó: <code>bcdedit /enum {current}</code> y revisá <code>testsigning Yes</code>.</p>
+
+  <div class="warn"><b>Windows 11 y la whitelist de drivers:</b> si el driver no carga en Win11, ver el punto "The driver doesn't load on Windows 11" del README: <code>CiTool.exe --remove-policy "{8F9CB695-5D48-48D6-A329-7202B44607E3}"</code> y reboot.</div>
+
+  <div class="step"><input type="checkbox" data-k="c4a"><div><div class="t">Certificado creado, <code>btrfs.sys</code> firmado y verificado con <code>signtool verify</code></div></div></div>
+  <div class="step"><input type="checkbox" data-k="c4b"><div><div class="t"><code>test.cer</code> importado en Root y TrustedPublisher del guest</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c4c"><div><div class="t"><code>bcdedit /set testsigning on</code> + reboot, marca de agua visible</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c4d"><div><div class="t">Snapshot "test signing listo" creado</div></div></div>
+  <textarea data-note="n4" placeholder="Notas: thumbprint del cert, errores de signtool, si hiciste el truco de CiTool en Win11…"></textarea>
+</section>
+
+<!-- ============ 5 ============ -->
+<section id="s5" data-sec>
+  <h2>5 · Pasar los binarios al guest <span class="secprog">0/3</span></h2>
+  <p class="hint">Elegí un camino y quedate con él para todo el test.</p>
+
+  <div class="grid2">
+    <div>
+      <h3 style="margin-bottom:4px">A · Carpeta compartida / enhanced session (recomendado)</h3>
+      <ul class="tight" style="color:var(--dim);font-size:13.5px">
+        <li><b>Hyper-V:</b> conectate con <i>Enhanced Session</i> y usá "Local Resources → Drives" o copiar/pegar archivos. También podés compartir <code>C:\vm\share</code> por SMB (<code>New-SmbShare -Name share -Path C:\vm\share -ReadAccess Everyone</code>) y en el guest abrir <code>\\TERMINAL\share</code> — ojo que la Default Switch cambia de IP, usá el nombre del host.</li>
+        <li><b>VirtualBox:</b> <i>Dispositivos → Insertar CD de Guest Additions</i>, instalarlas, después Configuración → Carpetas compartidas → <code>C:\vm\share</code> como <code>hostshare</code>, y en el guest <code>net use Z: \\vboxsvr\hostshare</code>.</li>
+        <li><b>VMware:</b> Shared Folders o drag &amp; drop con VMware Tools.</li>
+      </ul>
+    </div>
+    <div>
+      <h3 style="margin-bottom:4px">B · ISO (sirve con cualquier hipervisor)</h3>
+      <p class="hint" style="margin:4px 0">En el host, con 7-Zip o <code>oscdimg</code> (Windows ADK) armás un ISO con la carpeta <code>C:\vm\share</code> y lo montás en la VM. También podés usar <code>New-IsoFile</code> si tenés el módulo de ADK. Lo importante: que en el guest termines con <code>C:\btrfs\</code> conteniendo los archivos.</p>
+    </div>
+  </div>
+
+  <p class="hint">Esperado en <code>C:\btrfs\</code>: <code>btrfs.sys</code>, <code>btrfs.inf</code>, <code>btrfs-vol.inf</code>, <code>mkbtrfs.exe</code>, <code>ubtrfs.dll</code>, <code>shellbtrfs.dll</code>, <code>test.exe</code>, <code>diskspd.exe</code>, <code>test.cer</code>.</p>
+
+  <div class="step"><input type="checkbox" data-k="c5a"><div><div class="t">Carpeta compartida / ISO funcionando</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c5b"><div><div class="t">Los 9 archivos están en <code>C:\btrfs\</code> (verificado con <code>dir</code>)</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c5c"><div><div class="t">Borré cualquier driver btrfs previo del guest (<code>pnputil /enum-drivers</code>)</div></div></div>
+  <textarea data-note="n5" placeholder="Notas: camino elegido, ruta final, etc."></textarea>
+</section>
+
+<!-- ============ 6 ============ -->
+<section id="s6" data-sec>
+  <h2>6 · Instalar el driver <span class="secprog">0/5</span></h2>
+
+  <p class="hint">Camino documentado por el proyecto (crea el servicio y copia el .sys a <code>System32\drivers</code>):</p>
+  <div class="codewrap"><button class="copy">copiar</button><pre><code>REM Opcion 1: click derecho en C:\btrfs\btrfs.inf -> Instalar
+REM Opcion 2: cmd elevado
+pnputil /add-driver C:\btrfs\btrfs.inf /install
+pnputil /add-driver C:\btrfs\btrfs-vol.inf /install</code></pre></div>
+
+  <p class="hint">Si el INF se queja de la firma del paquete, camino alternativo que funciona siempre en una VM:</p>
+  <div class="codewrap"><button class="copy">copiar</button><pre><code>REM cmd elevado
+copy /y C:\btrfs\btrfs.sys C:\Windows\System32\drivers\btrfs.sys
+sc.exe create btrfs type= filesystem start= system error= normal binPath= C:\Windows\System32\drivers\btrfs.sys
+sc.exe start btrfs
+shutdown /r /t 0</code></pre></div>
+
+  <p class="hint">Verificar que quedó instalado y cargado:</p>
+  <div class="codewrap"><button class="copy">copiar</button><pre><code>sc.exe qc btrfs
+sc.exe query btrfs
+driverquery /v | findstr /i btrfs
+fltmc                                  REM no es un minifilter: no aparece aca
+Get-CimInstance Win32_SystemDriver | Where-Object Name -eq btrfs | Select Name,State,Started,PathName</code></pre></div>
+
+  <div class="step"><input type="checkbox" data-k="c6a"><div><div class="t">Servicio <code>btrfs</code> creado (<code>sc.exe qc btrfs</code> muestra <code>SYSTEM_START</code>)</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c6b"><div><div class="t">Después del reboot, <code>Get-CimInstance Win32_SystemDriver -Filter "Name='btrfs'"</code> → <code>State = Running</code></div></div></div>
+  <div class="step"><input type="checkbox" data-k="c6c"><div><div class="t">Event Viewer → System: sin errores de firma ni <i>BugCheck</i> al arrancar</div><div class="d">Buscá eventos con origen <code>Service Control Manager</code> (7000/7026/5779) y <code>BugCheck</code> (1001).</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c6d"><div><div class="t">Snapshot "driver instalado, sin volumen" creado</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c6e"><div><div class="t">Anoté en el informe el hash del .sys instalado</div><div class="d"><code>Get-FileHash C:\Windows\System32\drivers\btrfs.sys -Algorithm SHA256</code> — te sirve para saber qué variante estás midiendo en cada corrida.</div></div></div>
+  <textarea data-note="n6" placeholder="Notas: método usado, mensajes de pnputil, hash instalado…"></textarea>
+</section>
+
+<!-- ============ 7 ============ -->
+<section id="s7" data-sec>
+  <h2>7 · Crear y montar el volumen btrfs <span class="secprog">0/6</span></h2>
+
+  <div class="step"><input type="checkbox" data-k="c7a"><div><div class="t">Segundo disco visible en el guest (Disk 1, ~40 GB)</div><div class="d"><code>Get-Disk</code> / <code>diskmgmt.msc</code>. Si no aparece: apagá la VM, revisá que el disco extra esté adjunto, y volvé a arrancar.</div></div></div>
+  <p class="hint">Inicializá el disco y creá una partición (sin formatear con NTFS):</p>
+  <div class="codewrap"><button class="copy">copiar</button><pre><code>REM PowerShell elevado (asumiendo que el disco de datos es el numero 1; confirmalo con Get-Disk)
+Get-Disk 1 | Initialize-Disk -PartitionStyle GPT
+New-Partition -DiskNumber 1 -UseMaximumSize -DriveLetter E
+REM NO lo formatees con NTFS</code></pre></div>
+
+  <p class="hint">Formatealo como btrfs:</p>
+  <div class="codewrap"><button class="copy">copiar</button><pre><code>REM Opcion A: el programa del proyecto
+C:\btrfs\mkbtrfs.exe E: testvol
+REM con opciones:  C:\btrfs\mkbtrfs.exe /csum:xxhash /nodesize:16384 E: testvol
+REM opciones utiles: /mixed  /blockgrouptree  /notfreespacetree  /besteffort
+
+REM Opcion B: el formato de Windows (registra btrfs via ubtrfs.dll)
+format E: /fs:btrfs /q /v:testvol</code></pre></div>
+
+  <p class="hint">Comprobá que aparece como volumen btrfs y que podés escribir:</p>
+  <div class="codewrap"><button class="copy">copiar</button><pre><code>Get-Volume | Format-Table DriveLetter,FileSystemType,FileSystemLabel,Size,SizeRemaining
+cd E:\
+New-Item -ItemType Directory testdir
+fsutil file createnew E:\testdir\hola.bin 1048576
+Get-FileHash E:\testdir\hola.bin -Algorithm SHA256
+
+REM con btrfs-utils/ubtrfs podes ver el superbloque desde el guest
+REM (opcional) listar el estado del volumen desde la pestana Propiedades de la unidad</code></pre></div>
+
+  <div class="note"><b>Tip:</b> sacá un snapshot acá ("volumen vacío") antes de empezar los tests funcionales. Algunos casos de riesgo (paso 9) ensucian el volumen y conviene volver a este punto.</div>
+
+  <div class="step"><input type="checkbox" data-k="c7b"><div><div class="t">Volumen formateado como btrfs (aparece con tipo de FS btrfs en <code>Get-Volume</code>)</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c7c"><div><div class="t">Escritura y lectura de un archivo de 1 MB OK (hash igual)</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c7d"><div><div class="t">Asigné letra de unidad fija y la unidad sobrevive a un reboot</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c7e"><div><div class="t">Snapshot "volumen vacío" creado</div></div></div>
+  <textarea data-note="n7" placeholder="Notas: letra, label, opciones de mkbtrfs, errores…"></textarea>
+</section>
+
+<!-- ============ 8 ============ -->
+<section id="s8" data-sec>
+  <h2>8 · Suite funcional <span class="secprog">0/28</span></h2>
+  <p class="hint">Primero la suite automática que trae el proyecto (<code>test.exe</code>), después los chequeos manuales. Marcá "pasó" sólo si lo viste pasar, y anotá el output.</p>
+
+  <h3 style="margin-bottom:4px">8.1 · <code>test.exe</code></h3>
+  <div class="codewrap"><button class="copy">copiar</button><pre><code>REM en el guest, sobre una carpeta vacia del volumen btrfs
+mkdir E:\testdir
+C:\btrfs\test.exe E:\testdir             REM corre todo
+C:\btrfs\test.exe io E:\testdir          REM un test puntual
+C:\btrfs\test.exe 2>&1 | Tee-Object C:\btrfs\test-all.log</code></pre></div>
+
+  <table>
+    <thead><tr><th style="width:34%">Test</th><th style="width:16%">Resultado</th><th>Nota</th></tr></thead>
+    <tbody id="suite"></tbody>
+  </table>
+
+  <h3 style="margin:16px 0 4px">8.2 · Chequeos manuales</h3>
+  <div class="step"><input type="checkbox" data-k="c8a"><div><div class="t">Archivos grandes: copiar un archivo de 4–8 GB al volumen y verificar hash al leerlo</div><div class="d"><code>fsutil file createnew E:\big.bin 8589934592</code> (crea ceros; para contenido real usá un ISO o <code>diskspd -c16G</code>).</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c8b"><div><div class="t">Read-after-write inmediato (caché + NOCACHE)</div><div class="d">Escribí, leé sin reiniciar, y compará hash. Usá <code>robocopy</code> o PowerShell y también <code>diskspd -w100</code> seguido de un read: este es el caso que rompía la caché de prefetch que sacamos.</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c8c"><div><div class="t">Muchos archivos en un mismo directorio (100.000)</div><div class="d">0..99999: <code>1..100000 | ForEach-Object { New-Item -ItemType File "E:\many\f$_.txt" }</code>. Mide tiempo, después listá (<code>dir</code>) y borrá. Ejercita el índice de búsqueda del B-tree.</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c8d"><div><div class="t">Archivos chicos con compresión (<code>compact /c</code>) y descompresión</div><div class="d"><code>compact /c /s:E:\compress</code> → verificar lectura correcta y que <code>compact /u</code> lo revierte.</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c8e"><div><div class="t">Subvolúmenes: crear, listar, borrar; mover un archivo entre subvolúmenes</div><div class="d">Desde la property sheet de la unidad, o <code>btrfsutil</code>/<code>ubtrfs</code>. Probá mandar algo a la Papelera de reciclaje (era un crash conocido en 1.10).</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c8f"><div><div class="t">Snapshots: crear un snapshot, modificar el original, ver que el snapshot no cambia</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c8g"><div><div class="t">Reflinks / copia con dedupe (si lo usás), y <code>FSCTL_DUPLICATE_EXTENTS_TO_FILE</code> desde 32-bit si tenés cómo</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c8h"><div><div class="t">Hard links, symbolic links y junctions; borrar el original de un hardlink</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c8i"><div><div class="t">ACLs y atributos extendidos: <code>icacls</code> set/get, xattrs de Linux visibles</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c8j"><div><div class="t">Streams alternativos (ADS) y sparse files</div><div class="d"><code>echo hola &gt; E:\a.txt:stream</code> y <code>fsutil sparse setflag</code>.</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c8k"><div><div class="t">Sparse + truncate: agrandar y achicar un archivo (<code>fsutil file seteof</code>)</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c8l"><div><div class="t">Scrub del volumen desde la property sheet termina sin errores</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c8m"><div><div class="t">Balance: correr un balance de datos + metadata y verificar que el volumen sigue OK</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c8n"><div><div class="t">Free-space tree (v2): crear el volumen con <code>/blockgrouptree</code> y escribir bastante data</div><div class="d">Es funcionalidad nueva de upstream 1.10 (escritura de free-space bitmaps). Verificá después con <code>btrfs check</code> (paso 11).</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c8o"><div><div class="t">Desmontar y volver a montar: <code>mountvol E: /p</code> y reasignar letra; reboot con el volumen montado</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c8p"><div><div class="t">Sin BSOD ni errores nuevos en Event Viewer durante todo el paso 8</div><div class="d"><code>Get-WinEvent -FilterHashtable @{LogName='System'; Id=1001,7000,7026,5779} -MaxEvents 40</code></div></div></div>
+  <textarea data-note="n8" placeholder="Notas: resultados de test.exe (X/Y pasaron), problemas vistos, tiempos…"></textarea>
+</section>
+
+<!-- ============ 9 ============ -->
+<section id="s9" data-sec>
+  <h2>9 · Casos de riesgo (lo nuevo del fork) <span class="secprog">0/6</span></h2>
+  <p class="hint">Estos son los tres cambios que más chances tienen de romper algo: <b>flush asíncrono</b>, <b>índice de búsqueda del B-tree</b> e <b>split adaptativo</b>. Acá es donde conviene ser cruel.</p>
+
+  <div class="step"><input type="checkbox" data-k="c9a"><div><div class="t">Power-cut test (flush asíncrono + barrera)</div><div class="d">Copiá 2–3 GB de archivos al volumen, esperá ~2 s, y apagá la VM de golpe (<b>Hyper-V: <code>Stop-VM -TurnOff</code></b> / VirtualBox: <i>Apagar</i> / VMware: <i>Power Off</i>). Arrancá y verificá: archivos legibles, hashes de lo que reportó "copiado OK", y ningún error de montaje. Repetilo 3 veces.</div></div></div>
+  <div class="codewrap"><button class="copy">copiar</button><pre><code># dentro del guest, antes del corte
+robocopy C:\fuente E:\cut /E /J /NFL /NDL /R:0
+# anota que termino OK, entonces:
+# en el host:  Stop-VM -Name btrfs-test -TurnOff
+# arranca, y en el guest:
+Get-FileHash E:\cut\* -Algorithm SHA256 | Measure-Object   # y comparar unos cuantos</code></pre></div>
+  <div class="step"><input type="checkbox" data-k="c9b"><div><div class="t">Borrado masivo + recreación (invalidaciones del índice de búsqueda)</div><div class="d">Crear 50k archivos, borrar la mitad en orden aleatorio, crear otros 50k con nombres que intercalen, después leer y borrar todo. Si el índice quedara desincronizado, esto explota (BSOD) o devuelve basura.</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c9c"><div><div class="t">Crecimiento de archivo muy grande (split adaptativo)</div><div class="d">Escribir 10–20 GB secuenciales en un solo archivo, después extenderlo y truncarlo. Verificar hash del contenido escrito.</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c9d"><div><div class="t">Carga concurrente: 4+ copias en paralelo + directorio con muchos archivos mientras se hace <code>dir /s</code></div><div class="d">Estresa el flush asíncrono y los locks; era el punto donde el fork metía más cosas nuevas.</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c9e"><div><div class="t">Driver Verifier sobre <code>btrfs.sys</code></div><div class="d"><code>verifier /standard /driver btrfs.sys</code> + reboot, corré el paso 8 y 9 de nuevo. Volvé a la normalidad con <code>verifier /reset</code> + reboot. Si aparece bugcheck, guardá el <code>.dmp</code> (<code>C:\Windows\MEMORY.DMP</code>) y sacale <code>!analyze -v</code> con <code>kd</code> del WDK.</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c9f"><div><div class="t">Checkpoint de todo lo anterior y anoto el resultado (pasó / falló / no aplica)</div></div></div>
+  <textarea data-note="n9" placeholder="Notas: qué se cortó en cada power-cut, hashes que fallaron, bugcheck codes, stack del dump…"></textarea>
+</section>
+
+<!-- ============ 10 ============ -->
+<section id="s10" data-sec>
+  <h2>10 · Bench vs el original de Mark <span class="secprog">0/6</span></h2>
+  <p class="hint">Objetivo: comparar <b>este fork</b> contra <b>upstream v1.10</b> (maharmstone/btrfs) con el mismo hardware virtual, mismo disco, mismos archivos y mismas corridas. Si el fork no gana donde dice que gana (o pierde mucho donde no debería), no vale la pena el riesgo.</p>
+
+  <h3 style="margin-bottom:4px">10.1 · Compilar upstream (en el host)</h3>
+  <div class="codewrap"><button class="copy">copiar</button><pre><code>cd C:\Users\gaucho
+git clone https://github.com/maharmstone/btrfs btrfs-upstream
+cd btrfs-upstream
+git submodule update --init --recursive
+git checkout v1.10
+
+call "C:\Program Files\Microsoft Visual Studio\18\Insiders\VC\Auxiliary\Build\vcvarsall.bat" amd64
+cmake -S . -B build\amd64 -G "NMake Makefiles" -DCMAKE_BUILD_TYPE=Release -DWITH_TEST=OFF
+cmake --build build\amd64 --config Release
+
+REM firmar el resultado y dejarlo al lado del otro
+copy build\amd64\btrfs.sys C:\vm\share\btrfs-upstream.sys
+& "C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\signtool.exe" sign /fd SHA256 /f C:\vm\share\test.pfx /p btrfs C:\vm\share\btrfs-upstream.sys</code></pre></div>
+
+  <h3 style="margin-bottom:4px">10.2 · Cómo cambiar de driver entre corridas</h3>
+  <p class="hint"><b>Camino recomendado: snapshots.</b> Tenés dos snapshots, "A = fork" y "B = upstream", y saltás de uno a otro. Así el cambio de driver y el estado del volumen quedan idénticos y reproducibles. Para armar B: instalá el upstream, creá el volumen y regenerá los archivos de bench con el mismo script, y tomá el snapshot.</p>
+  <p class="hint">Si preferís un solo estado y cambiar el .sys a mano, el archivo está en uso mientras el driver corre:</p>
+  <div class="codewrap"><button class="copy">copiar</button><pre><code>REM 1) desinstalar (el archivo queda libre recien despues del reboot)
+pnputil /enum-drivers | findstr /i btrfs
+pnputil /delete-driver oemNN.inf /uninstall /force
+shutdown /r /t 0
+
+REM 2) ya sin driver cargado: copiar la otra variante
+copy /y C:\btrfs\btrfs-upstream.sys C:\Windows\System32\drivers\btrfs.sys
+sc.exe create btrfs type= filesystem start= system error= normal binPath= C:\Windows\System32\drivers\btrfs.sys
+shutdown /r /t 0
+
+REM 3) verificar que estas midiendo lo que crees
+Get-FileHash C:\Windows\System32\drivers\btrfs.sys -Algorithm SHA256</code></pre></div>
+
+  <h3 style="margin-bottom:4px">10.3 · Protocolo</h3>
+  <ul class="tight" style="color:var(--dim);font-size:13.5px">
+    <li>3 corridas por métrica, anotá la <b>mediana</b>. Entre corrida y corrida, reiniciá la VM.</li>
+    <li>Primera corrida después de arrancar = descartada (dejá calentar 60 s).</li>
+    <li>Mismo tamaño de archivos y misma cantidad de datos libres en el volumen en A y B.</li>
+    <li>No cambies RAM/CPU entre A y B. Anotá qué tenía la VM.</li>
+    <li>Medí también "caliente" (segunda corrida seguida, con la caché del guest llena).</li>
+  </ul>
+
+  <h3 style="margin-bottom:4px">10.4 · Comandos</h3>
+  <div class="codewrap"><button class="copy">copiar</button><pre><code>REM --- Secuencial lectura 1 MiB, 30 s, 8 outstanding, archivo de 8 GiB en E:
+cd C:\btrfs
+mkdir E:\bench
+.\diskspd.exe -c8G -b1M -t1 -o8 -w0 -d30 -h -L -Z1G E:\bench\seq.dat
+
+REM --- Secuencial escritura (write-through, sin cache del guest)
+.\diskspd.exe -c8G -b1M -t1 -o8 -w100 -d30 -h -L -Z1G -Sh E:\bench\seqw.dat
+
+REM --- 4K aleatorio lectura (IOPS)
+.\diskspd.exe -c8G -b4K -t1 -o32 -w0 -r -d30 -h -L -Z1G E:\bench\rnd.dat
+
+REM --- 4K aleatorio escritura (IOPS)
+.\diskspd.exe -c8G -b4K -t1 -o32 -w100 -r -d30 -h -L -Z1G -Sh E:\bench\rndw.dat
+
+REM --- Copia de un archivo grande (tiempo en segundos)
+Measure-Command { robocopy C:\big E:\copy big.bin /J /NFL /NDL /NJH /R:0 } | Select TotalSeconds
+
+REM --- Metadata: crear 10.000 archivos chicos
+Measure-Command { 1..10000 | ForEach-Object { New-Item -ItemType File "E:\many\f$_.txt" -Force | Out-Null } } | Select TotalSeconds
+
+REM --- Metadata: listar y borrar esos 10.000
+Measure-Command { Get-ChildItem E:\many | Out-Null } | Select TotalSeconds
+Measure-Command { Remove-Item E:\many\* -Force } | Select TotalSeconds
+
+REM --- Compresion (zstd del driver) sobre 1 GB de texto
+Measure-Command { compact /c /s:E:\compress /q } | Select TotalSeconds</code></pre></div>
+  <p class="hint">Guardá el output completo de diskspd en un log (<code>-o</code> no; usá <code>&gt; C:\btrfs\diskspd-fork-seq.log</code>) y adjuntalo al informe.</p>
+
+  <h3 style="margin:16px 0 4px">10.5 · Resultados</h3>
+  <p class="hint">Escribí el número de cada columna. La última se calcula sola: <b>verde</b> = el fork va mejor, <b>rojo</b> = peor.</p>
+  <table>
+    <thead><tr><th>Métrica</th><th style="width:120px">Fork</th><th style="width:120px">Upstream</th><th style="width:110px">Δ fork</th></tr></thead>
+    <tbody id="bench"></tbody>
+  </table>
+  <textarea data-note="n10" placeholder="Notas del bench: hardware virtual asignado, hash de cada .sys, corridas descartadas, cosas raras (thermal, AV, indexing de Windows)..."></textarea>
+
+  <div class="step"><input type="checkbox" data-k="c10a"><div><div class="t">Upstream v1.10 compilado, firmado y guardado (<code>btrfs-upstream.sys</code>)</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c10b"><div><div class="t">Volumen y archivos de bench idénticos en las dos variantes</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c10c"><div><div class="t">3 corridas por métrica, mediana anotada arriba</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c10d"><div><div class="t">Guardé los logs de diskspd/robocopy de las dos variantes</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c10e"><div><div class="t">Revisé si el fork gana donde dice ganar (lectura secuencial, compresión, metadata) y no pierde en escritura</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c10f"><div><div class="t">Decisión tomada: quedarse con el fork / volver a upstream / sacar features puntuales</div></div></div>
+  </section>
+
+<!-- ============ 11 ============ -->
+<section id="s11" data-sec>
+  <h2>11 · Cierre: validar el volumen desde Linux + evidencia <span class="secprog">0/4</span></h2>
+  <p class="hint">El único juez de verdad de la consistencia de un btrfs es <code>btrfs check</code>. Apagá el guest, sacá el disco de datos de la VM y montálo en un Linux (VM o WSL2 con el disco pasado) en modo lectura.</p>
+
+  <div class="codewrap"><button class="copy">copiar</button><pre><code># En Linux, con el disco de datos adjunto (por ejemplo /dev/sdb1)
+sudo btrfs check --readonly /dev/sdb1
+sudo mount -o ro /dev/sdb1 /mnt/btrfs && ls -la /mnt/btrfs && sudo umount /mnt/btrfs
+
+# si tenes el filesystem montado en el guest y queres mirar desde Linux, mejor NO montarlo
+# dos veces: siempre readonly desde uno solo.</code></pre></div>
+
+  <p class="hint">Si <code>btrfs check</code> escupe errores de metadata, ese es el hallazgo más importante de todo el test: guardá el output completo y no uses el fork con datos reales.</p>
+
+  <div class="step"><input type="checkbox" data-k="c11a"><div><div class="t"><code>btrfs check --readonly</code> sin errores</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c11b"><div><div class="t">Los archivos creados desde Windows se ven bien desde Linux (nombres, tamaños, hashes)</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c11c"><div><div class="t">Exporté el JSON de este plan y guardé los logs (test.exe, diskspd, dumps, btrfs check)</div></div></div>
+  <div class="step"><input type="checkbox" data-k="c11d"><div><div class="t">Escribí el veredicto final abajo (2–5 líneas: pasa / no pasa, con qué evidencia)</div></div></div>
+  <textarea data-note="n11" placeholder="Veredicto final: qué funciona, qué no, qué sacar antes de usar el fork con datos reales…"></textarea>
+</section>
+
+</main>
+
+<footer>
+  Plan generado para el fork <code>btrfs-for-win</code> (upstream v1.10, sólo Windows 10/11). Todo el progreso vive en <code>localStorage</code> de este navegador: si borrás datos del sitio, se pierde — exportá el JSON.
+</footer>
+
+<script>
+(function(){
+  "use strict";
+
+  var KEY = "winbtrfs-vm-testplan-v1";
+
+  var SUITE = ["create","supersede","overwrite","open_id","io","mmap","rename","rename_ex",
+               "delete","delete_ex","links","links_ex","oplock_i","oplock_ii","oplock_batch",
+               "oplock_filter","oplock_r","oplock_rw","oplock_rh","oplock_rwh","oplock_share",
+               "cs","reparse","streams","ea","fileinfo","security"];
+
+  // better: "high" = mas es mejor, "low" = menos es mejor
+  var BENCH = [
+    {id:"seqread",  name:"Secuencial lectura 1 MiB (MiB/s)",        unit:"MiB/s", better:"high"},
+    {id:"seqwrite", name:"Secuencial escritura 1 MiB (MiB/s)",      unit:"MiB/s", better:"high"},
+    {id:"randread", name:"4K aleatorio lectura (IOPS)",             unit:"IOPS",  better:"high"},
+    {id:"randwrite",name:"4K aleatorio escritura (IOPS)",           unit:"IOPS",  better:"high"},
+    {id:"copy",     name:"Copia 1 archivo grande (segundos)",       unit:"s",     better:"low"},
+    {id:"mkfiles",  name:"Crear 10.000 archivos (segundos)",        unit:"s",     better:"low"},
+    {id:"lsfiles",  name:"Listar 10.000 archivos (segundos)",       unit:"s",     better:"low"},
+    {id:"rmfiles",  name:"Borrar 10.000 archivos (segundos)",       unit:"s",     better:"low"},
+    {id:"compress", name:"Compresión 1 GB de texto (segundos)",     unit:"s",     better:"low"}
+  ];
+
+  var state = {v:1, app:"", checks:{}, notes:{}, nums:{}, sels:{}};
+
+  function load(){
+    try{
+      var raw = localStorage.getItem(KEY);
+      if(raw){
+        var p = JSON.parse(raw);
+        if(p && typeof p === "object"){
+          state.app   = p.app   || "";
+          state.checks= p.checks|| {};
+          state.notes = p.notes || {};
+          state.nums  = p.nums  || {};
+          state.sels  = p.sels  || {};
+          if(p.meta) state.meta = p.meta;
+        }
+      }
+    }catch(e){ console.warn("localStorage roto, arranco limpio", e); }
+  }
+
+  function save(){
+    try{ localStorage.setItem(KEY, JSON.stringify(state)); }
+    catch(e){ console.warn("no pude guardar", e); }
+  }
+
+  // ---------- render dinamico ----------
+  function buildSuite(){
+    var tb = document.getElementById("suite");
+    SUITE.forEach(function(name){
+      var tr = document.createElement("tr");
+      tr.innerHTML =
+        '<td><code>' + name + '</code></td>' +
+        '<td><select data-sel="suite:' + name + '">' +
+          '<option value="">—</option><option value="pass">pasó</option>' +
+          '<option value="fail">falló</option><option value="skip">no apl.</option>' +
+        '</select></td>' +
+        '<td><input type="text" data-note-inline="suite:' + name + '" placeholder="nota"></td>';
+      tb.appendChild(tr);
+    });
+  }
+
+  function buildBench(){
+    var tb = document.getElementById("bench");
+    BENCH.forEach(function(b){
+      var tr = document.createElement("tr");
+      tr.innerHTML =
+        '<td>' + b.name + '</td>' +
+        '<td class="num"><input type="number" step="any" data-num="' + b.id + ':fork" placeholder="—"></td>' +
+        '<td class="num"><input type="number" step="any" data-num="' + b.id + ':orig" placeholder="—"></td>' +
+        '<td class="num"><span class="delta" id="d-' + b.id + '">—</span></td>';
+      tb.appendChild(tr);
+    });
+  }
+
+  function applyState(){
+    // checkboxes
+    document.querySelectorAll("input[type=checkbox][data-k]").forEach(function(el){
+      el.checked = !!state.checks[el.getAttribute("data-k")];
+      var st = el.closest(".step");
+      if(st) st.classList.toggle("done", el.checked);
+    });
+    // radios de app
+    document.querySelectorAll("input[name=vmapp]").forEach(function(el){
+      el.checked = (el.value === state.app);
+    });
+    document.querySelectorAll(".card[data-card]").forEach(function(el){
+      el.classList.toggle("sel", el.getAttribute("data-card") === state.app);
+    });
+    // notas de paso
+    document.querySelectorAll("textarea[data-note]").forEach(function(el){
+      el.value = state.notes[el.getAttribute("data-note")] || "";
+    });
+    // selects / notas inline de la suite
+    document.querySelectorAll("select[data-sel]").forEach(function(el){
+      el.value = state.sels[el.getAttribute("data-sel")] || "";
+    });
+    document.querySelectorAll("input[data-note-inline]").forEach(function(el){
+      el.value = state.notes[el.getAttribute("data-note-inline")] || "";
+    });
+    // numeros del bench
+    document.querySelectorAll("input[data-num]").forEach(function(el){
+      var v = state.nums[el.getAttribute("data-num")];
+      el.value = (v === undefined || v === null) ? "" : v;
+    });
+    updateDeltas();
+    updateProgress();
+  }
+
+  // ---------- progreso ----------
+  function updateProgress(){
+    var all = document.querySelectorAll("input[type=checkbox][data-k]");
+    var done = 0;
+    all.forEach(function(el){ if(el.checked) done++; });
+    var pct = all.length ? Math.round(done * 100 / all.length) : 0;
+    document.getElementById("progressbar").style.width = pct + "%";
+    document.getElementById("progressTxt").textContent = done + " / " + all.length + " pasos (" + pct + "%)";
+
+    document.querySelectorAll("section[data-sec]").forEach(function(sec){
+      var boxes = sec.querySelectorAll("input[type=checkbox][data-k]");
+      var ok = 0;
+      boxes.forEach(function(b){ if(b.checked) ok++; });
+      var tag = sec.querySelector(".secprog");
+      if(tag) tag.textContent = ok + "/" + boxes.length;
+    });
+  }
+
+  // ---------- deltas del bench ----------
+  function fmt(n){
+    if(!isFinite(n)) return "—";
+    if(Math.abs(n) >= 100) return n.toFixed(0);
+    if(Math.abs(n) >= 10) return n.toFixed(1);
+    return n.toFixed(2);
+  }
+
+  function updateDeltas(){
+    BENCH.forEach(function(b){
+      var el = document.getElementById("d-" + b.id);
+      if(!el) return;
+      var f = parseFloat(state.nums[b.id + ":fork"]);
+      var o = parseFloat(state.nums[b.id + ":orig"]);
+      if(!isFinite(f) || !isFinite(o) || o === 0){
+        el.textContent = "—";
+        el.className = "delta eq";
+        return;
+      }
+      var d = (f - o) * 100 / o;
+      el.textContent = (d >= 0 ? "+" : "") + d.toFixed(1) + " %";
+      var better = b.better === "high" ? d > 0 : d < 0;
+      var worse  = b.better === "high" ? d < 0 : d > 0;
+      el.className = "delta " + (Math.abs(d) < 1 ? "eq" : (better ? "good" : (worse ? "bad" : "eq")));
+    });
+  }
+
+  // ---------- eventos ----------
+  document.addEventListener("change", function(ev){
+    var el = ev.target;
+    if(el.matches("input[type=checkbox][data-k]")){
+      state.checks[el.getAttribute("data-k")] = el.checked;
+      var st = el.closest(".step");
+      if(st) st.classList.toggle("done", el.checked);
+    } else if(el.matches("input[name=vmapp]")){
+      state.app = el.value;
+      document.querySelectorAll(".card[data-card]").forEach(function(c){
+        c.classList.toggle("sel", c.getAttribute("data-card") === state.app);
+      });
+    } else if(el.matches("select[data-sel]")){
+      state.sels[el.getAttribute("data-sel")] = el.value;
+    } else if(el.matches("input[data-num]")){
+      state.nums[el.getAttribute("data-num")] = el.value;
+      updateDeltas();
+    } else {
+      return;
+    }
+    save();
+    updateProgress();
+  });
+
+  document.addEventListener("input", function(ev){
+    var el = ev.target;
+    if(el.matches("textarea[data-note]")){
+      state.notes[el.getAttribute("data-note")] = el.value;
+    } else if(el.matches("input[data-note-inline]")){
+      state.notes[el.getAttribute("data-note-inline")] = el.value;
+    } else if(el.matches("input[data-num]")){
+      state.nums[el.getAttribute("data-num")] = el.value;
+      updateDeltas();
+    } else {
+      return;
+    }
+    save();
+  });
+
+  // ---------- copiar bloques de codigo ----------
+  document.addEventListener("click", function(ev){
+    if(!ev.target.matches("button.copy")) return;
+    var pre = ev.target.parentNode.querySelector("pre");
+    if(!pre) return;
+    var txt = pre.innerText;
+    copyText(txt, ev.target);
+  });
+
+  function copyText(txt, btn){
+    var done = function(){
+      if(!btn) return;
+      var old = btn.textContent;
+      btn.textContent = "copiado";
+      setTimeout(function(){ btn.textContent = old; }, 1200);
+    };
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(txt).then(done, function(){ fallback(); });
+    } else {
+      fallback();
+    }
+    function fallback(){
+      var ta = document.createElement("textarea");
+      ta.value = txt;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try{ document.execCommand("copy"); }catch(e){}
+      document.body.removeChild(ta);
+      done();
+    }
+  }
+
+  // ---------- informe ----------
+  function cap(s){ return s.charAt(0).toUpperCase() + s.slice(1); }
+
+  function buildReport(){
+    var L = [];
+    var now = new Date();
+    L.push("# WinBtrfs fork — informe de pruebas (VM)");
+    L.push("");
+    L.push("- Fecha: " + now.toISOString().slice(0,16).replace("T"," "));
+    L.push("- App de VM: " + (state.app || "(sin elegir)"));
+    var all = document.querySelectorAll("input[type=checkbox][data-k]");
+    var done = 0; all.forEach(function(el){ if(el.checked) done++; });
+    L.push("- Progreso: " + done + "/" + all.length);
+    L.push("");
+
+    document.querySelectorAll("section[data-sec]").forEach(function(sec){
+      var h2 = sec.querySelector("h2");
+      var title = h2 ? h2.textContent.replace(/\s+\d+\/\d+\s*$/,"").trim() : "";
+      var rows = [];
+      sec.querySelectorAll(".step").forEach(function(st){
+        var cb = st.querySelector("input[type=checkbox][data-k]");
+        var t  = st.querySelector(".t");
+        if(!cb || !t) return;
+        rows.push((cb.checked ? "- [x] " : "- [ ] ") + t.textContent.trim());
+      });
+      var notes = [];
+      sec.querySelectorAll("textarea[data-note]").forEach(function(ta){
+        if(ta.value.trim()) notes.push(ta.value.trim());
+      });
+      if(rows.length || notes.length){
+        L.push("## " + title);
+        rows.forEach(function(r){ L.push(r); });
+        notes.forEach(function(n){
+          L.push("");
+          L.push("> " + n.replace(/\n/g, "\n> "));
+        });
+        L.push("");
+      }
+    });
+
+    // suite
+    var suiteRows = [];
+    SUITE.forEach(function(name){
+      var v = state.sels["suite:" + name] || "";
+      var n = state.notes["suite:" + name] || "";
+      if(v || n) suiteRows.push("| " + name + " | " + (v || "—") + " | " + n + " |");
+    });
+    if(suiteRows.length){
+      L.push("## test.exe");
+      L.push("");
+      L.push("| test | resultado | nota |");
+      L.push("|---|---|---|");
+      suiteRows.forEach(function(r){ L.push(r); });
+      L.push("");
+    }
+
+    // bench
+    var benchRows = [];
+    var any = false;
+    BENCH.forEach(function(b){
+      var f = state.nums[b.id + ":fork"], o = state.nums[b.id + ":orig"];
+      var d = "—";
+      var fn = parseFloat(f), on = parseFloat(o);
+      if(isFinite(fn) && isFinite(on) && on !== 0){
+        var dd = (fn-on)*100/on;
+        d = (dd >= 0 ? "+" : "") + dd.toFixed(1) + " %";
+      }
+      if((f !== undefined && f !== "") || (o !== undefined && o !== "")) any = true;
+      benchRows.push("| " + b.name + " | " + (f || "") + " | " + (o || "") + " | " + d + " |");
+    });
+    if(any){
+      L.push("## Bench fork vs upstream v1.10");
+      L.push("");
+      L.push("| métrica | fork | upstream | Δ fork |");
+      L.push("|---|---|---|---|");
+      benchRows.forEach(function(r){ L.push(r); });
+      L.push("");
+      if(state.notes["n10"]){
+        L.push("> " + state.notes["n10"].replace(/\n/g, "\n> "));
+        L.push("");
+      }
+    }
+
+    if(state.notes["n11"]){
+      L.push("## Veredicto");
+      L.push("");
+      L.push(state.notes["n11"]);
+      L.push("");
+    }
+
+    L.push("---");
+    L.push("");
+    L.push("_Evidencia a adjuntar: test-all.log, logs de diskspd, salida de btrfs check, hashes de los .sys instalados, dumps si hubo bugcheck._");
+    return L.join("\n");
+  }
+
+  function download(name, text, mime){
+    var blob = new Blob([text], {type: mime || "text/plain;charset=utf-8"});
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 0);
+  }
+
+  // ---------- botones ----------
+  document.getElementById("btnReport").addEventListener("click", function(){
+    var txt = buildReport();
+    copyText(txt, null);
+    this.textContent = "informe copiado ✓";
+    var self = this;
+    setTimeout(function(){ self.textContent = "Copiar informe (markdown)"; }, 1600);
+    // ademas lo dejamos descargable por las dudas
+    download("winbtrfs-informe.md", txt, "text/markdown;charset=utf-8");
+  });
+
+  document.getElementById("btnExport").addEventListener("click", function(){
+    download("winbtrfs-testplan-" + new Date().toISOString().slice(0,10) + ".json",
+             JSON.stringify(state, null, 2), "application/json");
+  });
+
+  document.getElementById("btnImport").addEventListener("click", function(){
+    document.getElementById("fileIn").click();
+  });
+
+  document.getElementById("fileIn").addEventListener("change", function(ev){
+    var file = ev.target.files && ev.target.files[0];
+    if(!file) return;
+    var fr = new FileReader();
+    fr.onload = function(){
+      try{
+        var p = JSON.parse(String(fr.result));
+        state.app    = p.app    || "";
+        state.checks = p.checks || {};
+        state.notes  = p.notes  || {};
+        state.nums   = p.nums   || {};
+        state.sels   = p.sels   || {};
+        save();
+        applyState();
+      }catch(e){
+        alert("JSON inválido: " + e.message);
+      }
+    };
+    fr.readAsText(file);
+    ev.target.value = "";
+  });
+
+  document.getElementById("btnReset").addEventListener("click", function(){
+    if(!confirm("¿Borrar todo el progreso guardado en este navegador?")) return;
+    localStorage.removeItem(KEY);
+    state = {v:1, app:"", checks:{}, notes:{}, nums:{}, sels:{}};
+    applyState();
+  });
+
+  // ---------- init ----------
+  buildSuite();
+  buildBench();
+  load();
+  applyState();
+})();
+</script>
+</body>
+</html>
